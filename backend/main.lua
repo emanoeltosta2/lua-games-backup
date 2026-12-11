@@ -6,6 +6,7 @@ local logger = require("logger")
 local millennium = require("millennium")
 local http = require("http")
 local json = require("json")
+local last_bridge_launch = 0
 
 local function default_backup_root()
     local profile = os.getenv("USERPROFILE") or os.getenv("HOME") or "."
@@ -157,6 +158,12 @@ end
 local function start_bridge()
     local executable = bridge_files()
     if not executable or not fs.exists(executable) then return false end
+    local now = os.time()
+    -- Startup sync and cloud-status RPCs can overlap while Windows is still
+    -- displaying its security prompt. Do not ask Windows to launch a second
+    -- copy while the first launch attempt is settling.
+    if last_bridge_launch > 0 and now - last_bridge_launch < 45 then return true end
+    last_bridge_launch = now
     local ok, started = pcall(function()
         local ffi = require("ffi")
         ffi.cdef[[
@@ -316,6 +323,16 @@ function backup_get_cloud_status()
 end
 
 ---@ffi
+function backup_startup_sync()
+    local response, err = bridge_request("/startup", {})
+    if not response then
+        logger:warn("Verificação automática do Google Drive adiada: " .. tostring(err))
+        return result(false, err)
+    end
+    return result(true, response.message or "Verificação automática concluída.")
+end
+
+---@ffi
 function backup_cloud_backup(params)
     local response, err = bridge_request("/v1/backup", { steam_path = millennium.steam_path() })
     if not response then return result(false, err) end
@@ -335,10 +352,6 @@ require("rpc_functions")
 local function on_load()
     logger:info("LuaTools Manifest Backup carregado")
     millennium.ready()
-    -- Native hidden launch: no terminal and no need to open Configure.
-    start_bridge()
-    -- One background check per Steam process, even when the bridge is already running.
-    bridge_request("/startup", {})
 end
 
 return { on_load = on_load }

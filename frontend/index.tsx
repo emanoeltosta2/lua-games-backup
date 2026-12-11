@@ -193,3 +193,11 @@ export default definePlugin(() => {
   }
   return panel;
 });
+
+// Keep the network-backed cloud check out of Millennium's synchronous startup path.
+// The backend request begins only after the Steam interface has had time to render.
+window.setTimeout(() => {
+  void callBackend('startup_sync', {}).catch((error) => {
+    console.warn('[LuaGamesBackup] automatic cloud check failed', error);
+  });
+}, 15000);

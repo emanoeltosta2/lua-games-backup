@@ -15,7 +15,7 @@ Your Google password is never requested or stored by the plugin. The connection 
 
 ## Installation
 
-1. Download `Lua-Games-Backup-v1.3.2.zip` from the Releases page.
+1. Download the latest Lua Games Backup release from the Releases page.
 2. Extract the `lua-games-backup` folder into `Steam/millennium/plugins/`.
 3. Restart Steam.
 4. In **Millennium → Plugins**, enable **Lua Games Backup**.

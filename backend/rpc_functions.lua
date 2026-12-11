@@ -46,6 +46,11 @@ function get_cloud_status(_request_json)
 end
 
 ---@ffi
+function startup_sync(_request_json)
+    return encode_response(backup_startup_sync())
+end
+
+---@ffi
 function cloud_backup(request_json)
     return encode_response(backup_cloud_backup(decode_request(request_json)))
 end

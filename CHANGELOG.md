@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.5
+
+- Defer the automatic Google Drive check until the Steam interface has rendered.
+- Avoid launching duplicate bridge processes during overlapping startup requests.
+- Call the Millennium backend through the module-scoped frontend helper.
+
 ## 1.3.2
 
 - Simplifies the README for end users.

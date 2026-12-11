@@ -355,6 +355,19 @@ function ExecutePluginModule() {
                 }, 250);
             }
             await window.MILLENNIUM_BACKEND_IPC.postMessage(1, { pluginName: pluginName });
+            // Keep the network-backed cloud check out of Millennium's startup path.
+            // The backend request runs only after the Steam interface has had time to render.
+            window.setTimeout(() => {
+                try {
+                    const startupSync = window.MILLENNIUM_API?.callable?.(pluginName, "startup_sync");
+                    if (typeof startupSync !== "function") return;
+                    Promise.resolve(startupSync({ request_json: "{}" })).catch((error) =>
+                        console.warn("[LuaGamesBackup] automatic cloud check failed", error)
+                    );
+                } catch (error) {
+                    console.warn("[LuaGamesBackup] automatic cloud check failed", error);
+                }
+            }, 15000);
             console.log("[LuaGamesBackup] Quick Access panel registered");
         } else {
             console.warn("[LuaGamesBackup] invalid Quick Access panel");
