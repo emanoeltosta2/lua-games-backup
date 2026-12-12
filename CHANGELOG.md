@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.11
+
+- Recover when the local bridge request throws instead of returning an HTTP error, including stale session cleanup and relaunch.
+- Report process launch errors and avoid throttling failed launch attempts for 45 seconds.
+- Bound the Google login request so Steam's backend can return a useful result instead of timing out.
+
 ## 1.3.10
 
 - Keep cloud status checks local and bounded; a stopped bridge no longer makes the panel report a missing OAuth Client ID.

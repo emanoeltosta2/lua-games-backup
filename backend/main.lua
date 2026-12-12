@@ -8,6 +8,7 @@ local http = require("http")
 local json = require("json")
 local utils = require("utils")
 local last_bridge_launch = 0
+local last_bridge_launch_error = nil
 
 local function default_backup_root()
     local profile = os.getenv("USERPROFILE") or os.getenv("HOME") or "."
@@ -172,21 +173,31 @@ end
 
 local function start_bridge()
     local executable = bridge_files()
-    if not executable or not fs.exists(executable) then return false end
+    if not executable or not fs.exists(executable) then return false, "O executável da ponte não foi encontrado." end
     local now = os.time()
     -- Startup sync and cloud-status RPCs can overlap while Windows is still
     -- displaying its security prompt. Do not ask Windows to launch a second
     -- copy while the first launch attempt is settling.
     if last_bridge_launch > 0 and now - last_bridge_launch < 45 then return true end
-    last_bridge_launch = now
-    local ok, started = pcall(function()
+    local call_ok, output, exit_code = pcall(function()
         -- Use Millennium's process helper instead of calling Win32 through LuaJIT FFI.
         -- The native call can crash the Lua VM on current Millennium builds.
         -- `start` detaches the long-running bridge so this request can return.
-        local _, exit_code = utils.exec('start "" "' .. executable .. '"')
-        return exit_code == 0
+        return utils.exec('start "" "' .. executable .. '"')
     end)
-    return ok and started == true
+    if not call_ok then
+        last_bridge_launch = 0
+        last_bridge_launch_error = tostring(output)
+        return false, last_bridge_launch_error
+    end
+    if exit_code ~= 0 then
+        last_bridge_launch = 0
+        last_bridge_launch_error = tostring(output or "") .. " (código " .. tostring(exit_code) .. ")"
+        return false, last_bridge_launch_error
+    end
+    last_bridge_launch = now
+    last_bridge_launch_error = nil
+    return true
 end
 
 
@@ -207,10 +218,11 @@ end
 local function bridge_connection()
     local connection = read_bridge_connection()
     if connection then return connection end
-    start_bridge()
+    local started, start_error = start_bridge()
+    if not started then return nil, "Não foi possível iniciar a ponte local: " .. tostring(start_error or last_bridge_launch_error or "erro desconhecido") end
     local deadline = os.clock() + 1.0
     repeat connection = read_bridge_connection() until connection or os.clock() >= deadline
-    if not connection then return nil, "O serviço seguro do Google Drive não iniciou." end
+    if not connection then return nil, "A ponte foi iniciada, mas ainda não abriu a conexão local. Tente novamente em alguns segundos." end
     return connection
 end
 
@@ -347,12 +359,14 @@ local function bridge_request(path, payload, timeout_seconds)
     local function send(current)
         -- Use the generic entry point: the native post wrapper in Millennium
         -- 3.4 reads the wrong Lua stack argument and drops method/body/headers.
-        return http.request(current.url .. path, {
+        local call_ok, response, err = pcall(http.request, current.url .. path, {
             method = "POST",
             data = json.encode(payload or {}),
             headers = { ["Content-Type"] = "application/json", ["X-LuaTools-Bridge-Token"] = current.token },
             timeout = timeout_seconds or 60,
         })
+        if not call_ok then return nil, tostring(response) end
+        return response, err
     end
     local response, err = send(connection)
     if not response then
@@ -373,8 +387,9 @@ local function bridge_request(path, payload, timeout_seconds)
         if connection then response, err = send(connection) end
     end
     if not response then return nil, err end
-    local decoded = json.decode(response.body)
-    if response.status < 200 or response.status >= 300 then
+    local decode_ok, decoded = pcall(json.decode, response.body or "")
+    if not decode_ok or type(decoded) ~= "table" then return nil, "A ponte respondeu em um formato inválido." end
+    if type(response.status) ~= "number" or response.status < 200 or response.status >= 300 then
         return nil, (decoded and decoded.error) or ("A ponte respondeu com HTTP " .. tostring(response.status))
     end
     return decoded
@@ -382,7 +397,7 @@ end
 
 ---@ffi
 function backup_connect_google_drive(params)
-    local response, err = bridge_request("/connect", {}, 5)
+    local response, err = bridge_request("/connect", {}, 1)
     if not response then return result(false, err) end
     return result(true, response.message or "O navegador padrão foi aberto para você autorizar o Google Drive.")
 end
