@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6
+
+- Replace direct Win32 FFI process launch with Millennium's supported `utils.exec` API to prevent Lua VM access violations.
+- Keep the Google Drive bridge detached while it starts.
+
 ## 1.3.5
 
 - Defer the automatic Google Drive check until the Steam interface has rendered.

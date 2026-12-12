@@ -6,6 +6,7 @@ local logger = require("logger")
 local millennium = require("millennium")
 local http = require("http")
 local json = require("json")
+local utils = require("utils")
 local last_bridge_launch = 0
 
 local function default_backup_root()
@@ -165,18 +166,11 @@ local function start_bridge()
     if last_bridge_launch > 0 and now - last_bridge_launch < 45 then return true end
     last_bridge_launch = now
     local ok, started = pcall(function()
-        local ffi = require("ffi")
-        ffi.cdef[[
-            int MultiByteToWideChar(unsigned int, unsigned long, const char*, int, unsigned short*, int);
-            void* ShellExecuteW(void*, const unsigned short*, const unsigned short*, const unsigned short*, const unsigned short*, int);
-        ]]
-        local kernel = ffi.load("kernel32")
-        local shell = ffi.load("shell32")
-        local size = kernel.MultiByteToWideChar(65001, 0, executable, -1, nil, 0)
-        if size <= 0 then return false end
-        local path = ffi.new("unsigned short[?]", size)
-        kernel.MultiByteToWideChar(65001, 0, executable, -1, path, size)
-        return tonumber(ffi.cast("intptr_t", shell.ShellExecuteW(nil, nil, path, nil, nil, 0))) > 32
+        -- Use Millennium's process helper instead of calling Win32 through LuaJIT FFI.
+        -- The native call can crash the Lua VM on current Millennium builds.
+        -- `start` detaches the long-running bridge so this request can return.
+        local _, exit_code = utils.exec('start "" "' .. executable .. '"')
+        return exit_code == 0
     end)
     return ok and started == true
 end
