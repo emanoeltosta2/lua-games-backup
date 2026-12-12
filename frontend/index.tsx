@@ -11,7 +11,7 @@ type Status = {
   has_manifest_folder: boolean;
   has_backup: boolean;
 };
-type CloudStatus = { ok: boolean; configured: boolean; connected: boolean; message?: string; sync_message?: string };
+type CloudStatus = { ok: boolean; configured?: boolean | null; connected?: boolean | null; message?: string; sync_message?: string };
 
 async function callBackend<T>(method: string, params: Record<string, string> = {}): Promise<T> {
   const callable = (window as any).MILLENNIUM_API?.callable;
@@ -51,13 +51,14 @@ function PluginContent() {
 
   const refreshCloud = async () => {
     try { setCloudStatus(await callBackend<CloudStatus>('get_cloud_status')); }
-    catch { setCloudStatus({ ok: false, configured: false, connected: false }); }
+    catch { setCloudStatus({ ok: false, configured: null, connected: null, message: 'Não foi possível consultar a ponte agora; o login continua disponível.' }); }
   };
 
   useEffect(() => {
     void refreshCloud();
-    const timer = window.setInterval(() => void refreshCloud(), 4000);
-    return () => window.clearInterval(timer);
+    const refreshOnFocus = () => void refreshCloud();
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
   }, []);
 
   const localAction = async (method: 'create_backup' | 'restore_latest') => {
@@ -83,7 +84,7 @@ function PluginContent() {
   const unavailableButtonStyle = { ...buttonStyle, opacity: 0.45, cursor: 'not-allowed' };
   const inputStyle = { width: '100%', boxSizing: 'border-box' as const, padding: 8 };
   const googleLogin = () => {
-    if (!cloudStatus?.configured) {
+    if (cloudStatus?.configured === false) {
       setMessage('O login do Google ainda não está disponível: falta adicionar o Client ID OAuth do aplicativo.');
       return;
     }
@@ -101,12 +102,12 @@ function PluginContent() {
     <hr style={{ width: '100%', opacity: 0.2 }} />
     <div style={{ fontWeight: 600 }}>Google Drive (opcional)</div>
     <div style={{ opacity: 0.8 }}>O login abre no navegador padrão. Selecione sua conta e autorize somente os dados privados deste aplicativo.</div>
-    <div style={{ opacity: 0.85 }}>{cloudStatus?.connected ? 'Google Drive conectado' : cloudStatus?.configured ? 'Conta Google ainda não conectada' : 'Login indisponível: falta cadastrar o aplicativo no Google'}</div>
+    <div style={{ opacity: 0.85 }}>{cloudStatus?.connected === true ? 'Google Drive conectado' : cloudStatus?.configured === false ? 'Login indisponível: falta cadastrar o aplicativo no Google' : cloudStatus?.connected === false ? 'Conta Google ainda não conectada' : 'Google Drive configurado; aguardando verificação da conexão.'}</div>
     {cloudStatus?.connected && <div style={{ opacity: 0.85 }}>{cloudStatus.sync_message || 'Sincronização automática iniciando…'}</div>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <button style={buttonStyle} disabled={busy} onClick={googleLogin}>{cloudStatus?.connected ? 'Trocar conta Google' : 'Entrar com Google'}</button>
-      <button style={cloudStatus?.connected ? buttonStyle : unavailableButtonStyle} disabled={busy || !cloudStatus?.connected} onClick={() => void cloudAction('cloud_backup')}>Enviar ao Google Drive</button>
-      <button style={cloudStatus?.connected ? buttonStyle : unavailableButtonStyle} disabled={busy || !cloudStatus?.connected} onClick={() => void cloudAction('cloud_restore')}>Restaurar do Google Drive</button>
+      <button style={cloudStatus?.connected === false || cloudStatus?.configured === false ? unavailableButtonStyle : buttonStyle} disabled={busy || cloudStatus?.connected === false || cloudStatus?.configured === false} onClick={() => void cloudAction('cloud_backup')}>Enviar ao Google Drive</button>
+      <button style={cloudStatus?.connected === false || cloudStatus?.configured === false ? unavailableButtonStyle : buttonStyle} disabled={busy || cloudStatus?.connected === false || cloudStatus?.configured === false} onClick={() => void cloudAction('cloud_restore')}>Restaurar do Google Drive</button>
     </div>
     <div style={{ opacity: 0.85 }}>{message}</div>
   </div>;

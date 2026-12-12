@@ -190,25 +190,79 @@ local function start_bridge()
 end
 
 
-local function bridge_connection()
+local function read_bridge_connection()
     local _, session_path = bridge_files()
     if not session_path then return nil, "O serviço seguro do Google Drive não foi encontrado." end
-    local function read_session()
-        local file = io.open(session_path, "rb")
-        if not file then return nil end
-        local content = file:read("*a")
-        file:close()
-        local ok, value = pcall(json.decode, content)
-        if not ok or type(value) ~= "table" or type(value.token) ~= "string" or not value.port then return nil end
-        return { url = "http://127.0.0.1:" .. tostring(value.port), token = value.token }
+    local file = io.open(session_path, "rb")
+    if not file then return nil, "A ponte local ainda não está em execução." end
+    local content = file:read("*a")
+    file:close()
+    local ok, value = pcall(json.decode, content)
+    if not ok or type(value) ~= "table" or type(value.token) ~= "string" or not value.port then
+        return nil, "O arquivo de sessão da ponte local está inválido."
     end
-    local connection = read_session()
+    return { url = "http://127.0.0.1:" .. tostring(value.port), token = value.token }
+end
+
+local function bridge_connection()
+    local connection = read_bridge_connection()
     if connection then return connection end
     start_bridge()
     local deadline = os.clock() + 1.0
-    repeat connection = read_session() until connection or os.clock() >= deadline
+    repeat connection = read_bridge_connection() until connection or os.clock() >= deadline
     if not connection then return nil, "O serviço seguro do Google Drive não iniciou." end
     return connection
+end
+
+-- A status probe must never start/restart the bridge or retry a dead session.
+-- It is called repeatedly by the settings panel and must stay within the RPC budget.
+local function bridge_status_probe()
+    local configured = oauth_client_is_configured()
+    if not configured then return { ok = true, configured = false, connected = false } end
+
+    local connection = read_bridge_connection()
+    if not connection then
+        return { ok = true, configured = true, connected = nil, message = "A ponte ainda não respondeu; o login continua disponível." }
+    end
+
+    local call_ok, response = pcall(http.request, connection.url .. "/status", {
+        method = "POST",
+        data = "{}",
+        headers = { ["Content-Type"] = "application/json", ["X-LuaTools-Bridge-Token"] = connection.token },
+        timeout = 1,
+    })
+    if not call_ok or not response then
+        return { ok = true, configured = true, connected = nil, message = "Não foi possível verificar a conexão agora; o login continua disponível." }
+    end
+    local decode_ok, decoded = pcall(json.decode, response.body or "")
+    if not decode_ok or type(decoded) ~= "table" or type(response.status) ~= "number" or response.status < 200 or response.status >= 300 then
+        return { ok = true, configured = true, connected = nil, message = "Não foi possível verificar a conexão agora; o login continua disponível." }
+    end
+    return {
+        ok = true,
+        configured = decoded.configured == true or configured,
+        connected = decoded.connected == true,
+        sync_message = decoded.sync_message,
+    }
+end
+
+local function bridge_request_existing(path, payload, timeout_seconds)
+    local connection, connection_error = read_bridge_connection()
+    if not connection then return nil, connection_error end
+    local call_ok, response, err = pcall(http.request, connection.url .. path, {
+        method = "POST",
+        data = json.encode(payload or {}),
+        headers = { ["Content-Type"] = "application/json", ["X-LuaTools-Bridge-Token"] = connection.token },
+        timeout = timeout_seconds or 1,
+    })
+    if not call_ok then return nil, tostring(response) end
+    if not response then return nil, err end
+    local decode_ok, decoded = pcall(json.decode, response.body or "")
+    if not decode_ok or type(decoded) ~= "table" then return nil, "A ponte respondeu em um formato inválido." end
+    if type(response.status) ~= "number" or response.status < 200 or response.status >= 300 then
+        return nil, decoded.error or ("A ponte respondeu com HTTP " .. tostring(response.status))
+    end
+    return decoded
 end
 
 ---@ffi
@@ -335,18 +389,15 @@ end
 
 ---@ffi
 function backup_get_cloud_status()
-    local response, err = bridge_request("/status", {}, 2)
-    if not response then return { ok = false, configured = oauth_client_is_configured(), connected = false, message = err } end
-    return { ok = true, configured = response.configured == true, connected = response.connected == true, sync_message = response.sync_message }
+    return bridge_status_probe()
 end
 
 ---@ffi
 function backup_startup_sync()
-    local response, err = bridge_request("/startup", {}, 5)
-    if not response then
-        logger:warn("Verificação automática do Google Drive adiada: " .. tostring(err))
-        return result(false, err)
-    end
+    -- Never launch a process or wait for a dead bridge from Steam's startup path.
+    -- If the bridge is already active, its own worker performs the sync in background.
+    local response, err = bridge_request_existing("/startup", {}, 1)
+    if not response then return result(true, "Sincronização automática aguardando a ponte do Google Drive.", { deferred = true }) end
     return result(true, response.message or "Verificação automática concluída.")
 end
 

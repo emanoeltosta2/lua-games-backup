@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.10
+
+- Keep cloud status checks local and bounded; a stopped bridge no longer makes the panel report a missing OAuth Client ID.
+- Keep Google login available when the bridge status is unknown, and avoid launching/retrying the bridge from status and startup checks.
+- Make cloud backup and restore available when the connection state cannot be verified.
+
 ## 1.3.9
 
 - Bound Google bridge status and login calls so an unavailable local service cannot block all backend RPCs for 60 seconds.

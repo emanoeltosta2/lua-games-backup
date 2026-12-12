@@ -79,14 +79,15 @@ let PluginEntryPointMain = function () {
                 try {
                     setCloudStatus(await callBackend("get_cloud_status", {}));
                 } catch (_) {
-                    setCloudStatus({ ok: false, configured: false, connected: false });
+                    setCloudStatus({ ok: false, configured: null, connected: null, message: "Não foi possível consultar a ponte agora; o login continua disponível." });
                 }
             }, []);
 
             React.useEffect(() => {
                 loadCloudStatus();
-                const timer = window.setInterval(loadCloudStatus, 4000);
-                return function () { window.clearInterval(timer); };
+                const refreshOnFocus = () => loadCloudStatus();
+                window.addEventListener("focus", refreshOnFocus);
+                return function () { window.removeEventListener("focus", refreshOnFocus); };
             }, [loadCloudStatus]);
 
             async function runLocal(methodName) {
@@ -149,7 +150,7 @@ let PluginEntryPointMain = function () {
             });
 
             function googleLogin() {
-                if (!(cloudStatus && cloudStatus.configured)) {
+                if (cloudStatus && cloudStatus.configured === false) {
                     setMessage("O login do Google ainda não está disponível: falta adicionar o Client ID OAuth do aplicativo.");
                     return;
                 }
@@ -191,17 +192,19 @@ let PluginEntryPointMain = function () {
                     h("div", { style: { opacity: .82, lineHeight: 1.45 } },
                         "O login abre no navegador padrão. Selecione sua conta e autorize somente os dados privados deste aplicativo."
                     ),
-                    h("div", { style: { opacity: .85 } }, cloudStatus && cloudStatus.connected
+                    h("div", { style: { opacity: .85 } }, cloudStatus && cloudStatus.connected === true
                         ? "Google Drive conectado"
-                        : cloudStatus && cloudStatus.configured
-                            ? "Conta Google ainda não conectada"
-                            : "Login indisponível: falta cadastrar o aplicativo no Google"
+                        : cloudStatus && cloudStatus.configured === false
+                            ? "Login indisponível: falta cadastrar o aplicativo no Google"
+                            : cloudStatus && cloudStatus.connected === false
+                                ? "Conta Google ainda não conectada"
+                                : "Google Drive configurado; aguardando verificação da conexão."
                     ),
                     cloudStatus && cloudStatus.connected && h("div", { style: { opacity: .85 } }, cloudStatus.sync_message || "Sincronização automática iniciando…"),
                     h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
                         h("button", { style: button, disabled: busy, onClick: googleLogin }, cloudStatus && cloudStatus.connected ? "Trocar conta Google" : "Entrar com Google"),
-                        h("button", { style: cloudStatus && cloudStatus.connected ? button : unavailableButton, disabled: busy || !(cloudStatus && cloudStatus.connected), onClick: () => runCloud("cloud_backup") }, "Enviar backup"),
-                        h("button", { style: cloudStatus && cloudStatus.connected ? button : unavailableButton, disabled: busy || !(cloudStatus && cloudStatus.connected), onClick: () => runCloud("cloud_restore") }, "Restaurar da nuvem")
+                        h("button", { style: cloudStatus && (cloudStatus.connected === false || cloudStatus.configured === false) ? unavailableButton : button, disabled: busy || (cloudStatus && (cloudStatus.connected === false || cloudStatus.configured === false)), onClick: () => runCloud("cloud_backup") }, "Enviar backup"),
+                        h("button", { style: cloudStatus && (cloudStatus.connected === false || cloudStatus.configured === false) ? unavailableButton : button, disabled: busy || (cloudStatus && (cloudStatus.connected === false || cloudStatus.configured === false)), onClick: () => runCloud("cloud_restore") }, "Restaurar da nuvem")
                     )
                 ),
                 h("div", {
