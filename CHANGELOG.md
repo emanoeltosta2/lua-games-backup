@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.7
+
+- Mark the Google Drive bridge as a Windows GUI application so launching it does not open a command window.
+- Keep the detached startup through Millennium's process helper.
+
 ## 1.3.6
 
 - Replace direct Win32 FFI process launch with Millennium's supported `utils.exec` API to prevent Lua VM access violations.

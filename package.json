@@ -1,6 +1,6 @@
 {
   "name": "lua-games-backup",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "description": "Backup de arquivos LuaTools para Steam/Millennium.",
   "type": "module",
   "main": "./frontend/index.tsx",
