@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- Keep the Google Drive bridge available when the configured loopback port is already occupied by another process.
+- Select an available local port and write it to the bridge session before serving OAuth or status requests.
+
 ## 1.3.11
 
 - Recover when the local bridge request throws instead of returning an HTTP error, including stale session cleanup and relaunch.

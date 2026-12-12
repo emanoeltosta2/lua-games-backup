@@ -226,16 +226,26 @@ internal static class Program
             ? Json.Deserialize<BridgeConfig>(File.ReadAllText(configPath))
             : new BridgeConfig();
         if (Config.port <= 0) Config.port = 37462;
-        RedirectUri = "http://127.0.0.1:" + Config.port + "/oauth/callback";
-        BridgeToken = RandomUrlSafe(48);
 
         Directory.CreateDirectory(DataDirectory);
         for (DirectoryInfo dir = new DirectoryInfo(executableDirectory); dir != null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "steam.exe"))) { SteamDirectory = dir.FullName; break; }
-        // Reserve the loopback port before replacing the session file. If an
-        // instance is already alive, it remains the owner of its own token.
+        // Prefer the configured port, but never let an unrelated process on
+        // that port prevent Google login. Desktop OAuth loopback redirects
+        // permit an ephemeral port and the selected port is stored in session.
         var listener = new TcpListener(IPAddress.Loopback, Config.port);
-        listener.Start();
+        try { listener.Start(); }
+        catch (SocketException)
+        {
+            listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+        }
+        Config.port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        RedirectUri = "http://127.0.0.1:" + Config.port + "/oauth/callback";
+        BridgeToken = RandomUrlSafe(48);
+
+        // Bind before replacing the session file so it always describes the
+        // listener that this process actually owns.
         File.WriteAllText(SessionPath, Json.Serialize(new Dictionary<string, object>
         {
             { "port", Config.port },
