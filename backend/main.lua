@@ -156,6 +156,22 @@ local function bridge_files()
     return nil, nil
 end
 
+local function oauth_client_is_configured()
+    local executable = bridge_files()
+    if not executable then return false end
+    local directory = executable:match("^(.*)\\[^\\]+$") or executable:match("^(.*)/[^/]+$")
+    if not directory then return false end
+    local content = read_text(fs.join(directory, "oauth-client.json"))
+    if not content then return false end
+    local ok, config = pcall(json.decode, content)
+    if not ok or type(config) ~= "table" then return false end
+    return type(config.clientId) == "string"
+        and config.clientId:lower():match("%.apps%.googleusercontent%.com$") ~= nil
+        and not config.clientId:upper():match("^COLE_")
+        and type(config.brokerUrl) == "string"
+        and config.brokerUrl:lower():match("^https://") ~= nil
+end
+
 local function start_bridge()
     local executable = bridge_files()
     if not executable or not fs.exists(executable) then return false end
@@ -288,9 +304,19 @@ local function bridge_request(path, payload)
     end
     local response, err = send(connection)
     if not response then
-        start_bridge()
-        local deadline = os.clock() + 0.8
-        repeat until os.clock() >= deadline
+        -- A closed bridge leaves its last session file behind. Invalidate only
+        -- the session we just tried, then relaunch and wait for a fresh token.
+        local _, session_path = bridge_files()
+        local content = session_path and read_text(session_path) or nil
+        local current = nil
+        if content then
+            local decoded_ok, value = pcall(json.decode, content)
+            current = decoded_ok and value or nil
+        end
+        if type(current) == "table" and current.token == connection.token and os and os.remove then
+            local remove_ok, removed = pcall(os.remove, session_path)
+            if remove_ok and removed then last_bridge_launch = 0 end
+        end
         connection = bridge_connection()
         if connection then response, err = send(connection) end
     end
@@ -312,7 +338,7 @@ end
 ---@ffi
 function backup_get_cloud_status()
     local response, err = bridge_request("/status", {})
-    if not response then return { ok = false, configured = false, connected = false, message = err } end
+    if not response then return { ok = false, configured = oauth_client_is_configured(), connected = false, message = err } end
     return { ok = true, configured = response.configured == true, connected = response.connected == true, sync_message = response.sync_message }
 end
 

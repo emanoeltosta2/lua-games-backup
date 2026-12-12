@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8
+
+- Recover automatically when the Google Drive bridge exits and leaves a stale session file.
+- Keep the Google OAuth login available when the bridge is restarting, as long as the bundled client configuration is valid.
+
 ## 1.3.7
 
 - Mark the Google Drive bridge as a Windows GUI application so launching it does not open a command window.
