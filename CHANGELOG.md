@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.9
+
+- Bound Google bridge status and login calls so an unavailable local service cannot block all backend RPCs for 60 seconds.
+- Keep the longer timeout for cloud backup and restore operations.
+
 ## 1.3.8
 
 - Recover automatically when the Google Drive bridge exits and leaves a stale session file.

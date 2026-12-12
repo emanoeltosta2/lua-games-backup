@@ -126,7 +126,7 @@ local function bridge_files()
         local directory = fs.join(plugin, "google-drive-bridge")
         local executable = fs.join(directory, "LuaGamesBackup.GoogleDrive.exe")
         if fs.exists(executable) then
-            return executable, fs.join(directory, "data", "bridge-session.json")
+            return executable, fs.join(directory, "data", "bridge-session.json"), fs.join(directory, "oauth-client.json")
         end
     end
 
@@ -138,7 +138,7 @@ local function bridge_files()
     local default_bridge = fs.join(plugins, "lua-games-backup", "google-drive-bridge")
     local default_executable = fs.join(default_bridge, "LuaGamesBackup.GoogleDrive.exe")
     if fs.exists(default_executable) then
-        return default_executable, fs.join(default_bridge, "data", "bridge-session.json")
+        return default_executable, fs.join(default_bridge, "data", "bridge-session.json"), fs.join(default_bridge, "oauth-client.json")
     end
     for _, entry in ipairs(fs.list(plugins) or {}) do
         if not entry.is_file then
@@ -148,7 +148,7 @@ local function bridge_files()
                 local bridge = fs.join(directory, "google-drive-bridge")
                 local executable = fs.join(bridge, "LuaGamesBackup.GoogleDrive.exe")
                 if fs.exists(executable) then
-                    return executable, fs.join(bridge, "data", "bridge-session.json")
+                    return executable, fs.join(bridge, "data", "bridge-session.json"), fs.join(bridge, "oauth-client.json")
                 end
             end
         end
@@ -157,11 +157,9 @@ local function bridge_files()
 end
 
 local function oauth_client_is_configured()
-    local executable = bridge_files()
-    if not executable then return false end
-    local directory = executable:match("^(.*)\\[^\\]+$") or executable:match("^(.*)/[^/]+$")
-    if not directory then return false end
-    local content = read_text(fs.join(directory, "oauth-client.json"))
+    local _, _, config_path = bridge_files()
+    if not config_path then return false end
+    local content = read_text(config_path)
     if not content then return false end
     local ok, config = pcall(json.decode, content)
     if not ok or type(config) ~= "table" then return false end
@@ -289,7 +287,7 @@ function backup_restore_latest(root)
     return result(true, "Restauração concluída. Reinicie o Steam para ele recarregar os arquivos.", { lua = lua_count, manifests = manifest_count, skipped = lua_skipped + manifest_skipped })
 end
 
-local function bridge_request(path, payload)
+local function bridge_request(path, payload, timeout_seconds)
     local connection, connection_error = bridge_connection()
     if not connection then return nil, connection_error end
     local function send(current)
@@ -299,7 +297,7 @@ local function bridge_request(path, payload)
             method = "POST",
             data = json.encode(payload or {}),
             headers = { ["Content-Type"] = "application/json", ["X-LuaTools-Bridge-Token"] = current.token },
-            timeout = 60,
+            timeout = timeout_seconds or 60,
         })
     end
     local response, err = send(connection)
@@ -330,21 +328,21 @@ end
 
 ---@ffi
 function backup_connect_google_drive(params)
-    local response, err = bridge_request("/connect", {})
+    local response, err = bridge_request("/connect", {}, 5)
     if not response then return result(false, err) end
     return result(true, response.message or "O navegador padrão foi aberto para você autorizar o Google Drive.")
 end
 
 ---@ffi
 function backup_get_cloud_status()
-    local response, err = bridge_request("/status", {})
+    local response, err = bridge_request("/status", {}, 2)
     if not response then return { ok = false, configured = oauth_client_is_configured(), connected = false, message = err } end
     return { ok = true, configured = response.configured == true, connected = response.connected == true, sync_message = response.sync_message }
 end
 
 ---@ffi
 function backup_startup_sync()
-    local response, err = bridge_request("/startup", {})
+    local response, err = bridge_request("/startup", {}, 5)
     if not response then
         logger:warn("Verificação automática do Google Drive adiada: " .. tostring(err))
         return result(false, err)
